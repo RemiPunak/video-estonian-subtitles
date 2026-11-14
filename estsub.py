@@ -19,7 +19,6 @@ import srt_utils
 from source import WhisperNeeded, find_local, get_source, is_estonian_audio
 
 VIDEO_EXT = {".mkv", ".mp4", ".avi", ".m4v", ".mov", ".wmv", ".ts"}
-DEST_DIR = r"D:\Torrent\Video\Films-with-estonian-subtitles"
 
 
 def movie_title(video: Path) -> str:
@@ -48,60 +47,9 @@ def refresh_plex(video: Path, args: argparse.Namespace) -> None:
         plex.refresh_folder(video.parent)
 
 
-def move_to_dest(video: Path, args: argparse.Namespace) -> Path:
-    """Liigutab video koos selle kõrval olevate failidega (`<nimi>.*`, sh `.et.srt`) sihtkausta.
-    Tagastab video uue asukoha; olemasolevat faili ei kirjutata kunagi üle."""
-    dest = Path(getattr(args, "dest", None) or DEST_DIR)
-    if getattr(args, "no_move", False) or video.parent.resolve() == dest.resolve():
-        return video
-    if getattr(args, "qbt_hash", None):
-        return _move_via_qbt(video, dest, args.qbt_hash)
-    files = [f for f in video.parent.iterdir()
-             if f.is_file() and f != video and f.name.startswith(video.stem + ".")]
-    clash = [f.name for f in [video, *files] if (dest / f.name).exists()]
-    if clash:
-        print(f"  Liigutamata: sihtkaustas on juba {', '.join(clash)} ({dest}).")
-        return video
-    dest.mkdir(parents=True, exist_ok=True)
-    try:  # video enne: kui see on lukus (nt seemendamisel), ei liigu ka kõrvalfailid
-        shutil.move(str(video), str(dest / video.name))
-    except OSError as e:
-        if video.exists():  # shutil.move kopeeris, aga ei saanud originaali kustutada
-            (dest / video.name).unlink(missing_ok=True)
-        print(f"  Liigutamata: video on kasutusel ({e.__class__.__name__}), jääb algsesse kohta.")
-        return video
-    for f in files:
-        shutil.move(str(f), str(dest / f.name))
-    print(f"  Liigutatud koos tõlkega: {dest / video.name}")
-    return dest / video.name
-
-
-def _move_via_qbt(video: Path, dest: Path, torrent_id: str) -> Path:
-    """Seemendatav torrent: qBittorrent liigutab oma failid ise, meie toome järele .et.srt jt kõrvalfailid."""
-    import qbt
-    try:
-        client = qbt.Client()
-        rel = video.relative_to(client.info(torrent_id)["save_path"])
-        client.set_location(torrent_id, dest)
-    except (qbt.QbtError, ValueError, KeyError) as e:
-        print(f"  Liigutamata: qBittorrent ei liigutanud ({e}); video jääb algsesse kohta.")
-        return video
-    new = dest / rel
-    for f in video.parent.iterdir():
-        if f.is_file() and f.name.startswith(video.stem + ".") and not (new.parent / f.name).exists():
-            shutil.move(str(f), str(new.parent / f.name))
-    if rel.parent != Path("."):
-        try:
-            video.parent.rmdir()  # ainult tühi torrenti kaust; muu jääb alles
-        except OSError:
-            pass
-    print(f"  qBittorrent liigutas koos tõlkega: {new}")
-    return new
-
-
 def finish(video: Path, args: argparse.Namespace) -> None:
-    """Pärast .et.srt kirjutamist: liiguta sihtkausta ja uuenda Plex."""
-    refresh_plex(move_to_dest(video, args), args)
+    """Pärast .et.srt kirjutamist: uuenda Plex."""
+    refresh_plex(video, args)
 
 
 def try_free_estonian(video: Path, args: argparse.Namespace, online_cache: dict | None) -> bool:
@@ -228,9 +176,6 @@ def main() -> None:
     p.add_argument("--model", default="claude-sonnet-5-5", help="Claude Code mudel järeltoimetuseks")
     p.add_argument("--no-online", action="store_true", help="ära otsi subtiitreid internetist")
     p.add_argument("--no-plex", action="store_true", help="ära käivita Plexi uuendust pärast subtiitrite kirjutamist")
-    p.add_argument("--dest", type=Path, default=Path(DEST_DIR), help="kuhu video koos tõlkega liigutatakse")
-    p.add_argument("--no-move", action="store_true", help="ära liiguta videot pärast tõlke lisamist")
-    p.add_argument("--qbt-hash", metavar="ID", help="qBittorrenti torrenti ID (%%K): liiguta qBittorrenti API kaudu")
     p.add_argument("--upload", action="store_true",
                    help="laadi olemasolev .et.srt üles opensubtitles.org-i (filmi kaupa kinnitusega); ei tõlgi")
     p.add_argument("--imdb", help="filmi IMDB ID üleslaadimiseks (nt tt1234567)")

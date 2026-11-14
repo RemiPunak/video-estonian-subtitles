@@ -56,10 +56,6 @@ powershell -ExecutionPolicy Bypass -File install_context_menu.ps1
 ```
 Seejärel tee filmi kaustas tühjal alal, kausta peal või videofaili peal paremklikk → **Show more options** → **Tee eesti subtiitrid**. Avaneb aken, kus on näha töö käik. Eemaldamine: lisa käsule lipp `-Uninstall`.
 
-## Liigutamine pärast tõlget
-
-Kui `.et.srt` on lisatud (kohalik, internetist või tõlgitud), liigutatakse video koos oma kõrvalfailidega (`Film.*`) kausta `D:\Torrent\Video\Films-with-estonian-subtitles`. Olemasolevat faili ei kirjutata üle (konflikti korral jääb video paigale). Kaust muutub lipuga `--dest`, liigutamise saab välja lülitada lipuga `--no-move`.
-
 ## Üleslaadimine OpenSubtitlesi (`--upload`)
 
 opensubtitles.com-il veebis üleslaadimist pole; laadime üles opensubtitles.org-i, kust fail ilmub .com-is sama konto all automaatselt. Ühekordne seadistus:
