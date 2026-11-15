@@ -277,7 +277,7 @@ def get_source(video: Path, work: Path, explicit: Path | None, online_cache: dic
     """Tagastab (lähte-SRT, DeepL lähtekeel). online_cache=None lülitab internetiotsingu välja.
 
     Järjekord: kohalik EN -> videosse pandud rajad (EN, siis muu võõrkeel; PGS OCR-iga) -> internet EN
-    -> Whisper. Whisper käivitub ainult allow_whisper=True korral; muidu tõstetakse WhisperNeeded."""
+    -> põletatud subtiitrid (OCR) -> Whisper. Whisper käivitub ainult allow_whisper=True korral; muidu tõstetakse WhisperNeeded."""
     if explicit:
         print(f"Lähe: {explicit}")
         return explicit, "EN"
@@ -295,6 +295,11 @@ def get_source(video: Path, work: Path, explicit: Path | None, online_cache: dic
             out = work / f"{video.stem}.online.en.srt"
             srt_utils.write_srt(out, subs)
             return out, "EN"
+    import hardsub_ocr
+    print("Kontrollin, kas pildis on põletatud ingliskeelsed subtiitrid...")
+    if hardsub_ocr.detect(video):
+        print("Leidsin pildisse põletatud subtiitrid, loen OCR-iga (tasuta).")
+        return hardsub_ocr.extract(video, work), "EN"
     if not allow_whisper:
         raise WhisperNeeded(video)
     print("Subtiitreid pole, tuvastan kõne Whisperiga (kinnitatud)...")
