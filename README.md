@@ -93,3 +93,13 @@ Ilma `PLEX_TOKEN`-ita jääb uuendus tegemata (Plexi enda automaatne skannimine 
 
 - DeepL Free annab 500 000 märki kuus. Üks film võtab umbes 40 000–80 000 märki.
 - Claude kulutab Claude Code tellimuse kasutuslimiiti: umbes 25 päringut filmi kohta (60 subtiitrit päringus). Kui limiit saab täis, jäävad ülejäänud read DeepL-i kujule. Mudeli saab vahetada lipuga `--model` (nt `claude-opus-5-5`).
+
+## Automaatne tõlge qBittorrentiga
+
+Options → Downloads → Run external program on torrent finished:
+
+```
+"C:\Claude-projects\Video Estonian subtitles\estsub_auto.cmd" "%F" "%L"
+```
+
+Töödeldakse ainult kategooriat `Video`, muud jäetakse vahele. Mitu torrentit lõpeb korraga, siis tõlked käivad järjest (lukk). Logi: `logs\estsub_auto.log`.
