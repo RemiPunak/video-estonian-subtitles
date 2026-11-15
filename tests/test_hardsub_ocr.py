@@ -49,7 +49,41 @@ class BuildCues(unittest.TestCase):
         self.assertEqual(h.build_cues(res, end)[0][2], "We will leave now")
 
 
+JUNK_CUES = ["ey I", "a oo", "vad", 'ig BLA”', "oa wy mee", "nen oe", "ra ee", "iy", "ail", "aa", "Le a",
+             "aan", "os", "a ory", "we"]
+
+
 class JunkFilter(unittest.TestCase):
+    def test_ocr_junk_cues_dropped(self):
+        for t in JUNK_CUES:
+            self.assertTrue(h.is_junk(t), t)
+
+    def test_real_short_and_long_sentences_kept(self):
+        for t in ["Yes.", "I definitely took part in it.", "We were there.", "No.", "Is there a building?"]:
+            self.assertFalse(h.is_junk(t), t)
+
+    def test_junk_prefix_stripped(self):
+        cases = {
+            "wr You feel a bit like god": "You feel a bit like god",
+            "as Hamas's brutality": "Hamas's brutality",
+            "ee But you created the tool.": "But you created the tool.",
+            "ss If you want": "If you want",
+            "I Is there a building": "Is there a building",
+            "I Yes.": "Yes.",
+            "| Yes.": "Yes.",
+            "I definitely took part": "I definitely took part",
+            "We were there": "We were there",
+        }
+        for raw, want in cases.items():
+            self.assertEqual(h._clean(raw), want, raw)
+
+    def test_junk_line_dropped_next_to_real_short_line(self):
+        self.assertEqual(h._clean("ite: r) I\nYes."), "Yes.")
+        self.assertFalse(h.is_junk(h._clean("ite: r) I\nYes.")))
+        self.assertEqual(h._clean("xx qq\nBrothers!"), "Brothers!")
+        for t in ["ail", "aa", "iy"]:
+            self.assertTrue(h.is_junk(t), t)
+
     def test_junk(self):
         for t in ["", "  ", "~ ' . : |", "12 34 56", "x", "| | | I |", "!!! ??? ...", "a\n-"]:
             self.assertTrue(h.is_junk(t), t)

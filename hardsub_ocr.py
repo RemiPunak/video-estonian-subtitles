@@ -31,6 +31,20 @@ MIN_CUE_SECONDS = 0.4
 MERGE_GAP_SECONDS = 0.5   # sama teksti kahe lõigu vahe (nt OCR-i vahelejäänud kaader), mille üle liidetakse
 
 _WORD_RE = re.compile(r"[A-Za-z]{2,}")
+_ANY_WORD_RE = re.compile(r"[A-Za-z]+")
+# Lühikesed (<= 3 tähte) tavalised inglise sõnad: need ei ole OCR-i müra
+_SHORT_WORDS = frozenset(
+    "a an as at be by do go he hi if in is it me my no of oh ok on or so to up us we yes you the and but for "
+    "not are was who why how she his her our out can did get got had has him its let may now off one see two "
+    "way yet all any too say new who you's don".split()
+)
+_JUNK_PREFIX_RE = re.compile(r"^([a-z]{1,3}|[|l]) (?=[A-Z])")
+_I_PREFIX_RE = re.compile(r"^I (?=(?:Is|Yes|No|The|What|Why|How|You|We|He|She|It|They|This|That|There|And|But|So)\b)")
+# Lühikesed päris vastused, mida tavaline "hea sõna" reegel ei päästa ("Okay.", "Thanks.", "Brothers!")
+_PHRASE_WORDS = frozenset("okay thanks thank sorry please sure right fine well hello hey bye brothers sister brother "
+                          "welcome good great wow what really maybe exactly".split())
+_SHORT_PHRASE_RE = re.compile(r"^[A-Z][A-Za-z']*(?: [A-Za-z']+){0,2}[.!?]$")
+MIN_GOOD_RATIO = 0.4      # usutavate sõnade (pikad või tavalised lühisõnad) osa, mille all tekst on müra
 
 
 def _clean_line(line: str) -> str:
@@ -49,21 +63,60 @@ def _clean_line(line: str) -> str:
     return line if letters >= 2 and letters / max(len(flat), 1) >= 0.7 else ""
 
 
+def _strip_prefix(line: str) -> str:
+    """Viskab rea algusest müra-katke enne suurtähega sõna ("wr You feel" -> "You feel", "I Yes." -> "Yes.")."""
+    line = _I_PREFIX_RE.sub("", line)
+    if not line.startswith("a "):  # "a Gazan ..." on päris tekst
+        line = _JUNK_PREFIX_RE.sub("", line)
+    return line
+
+
 def _clean(text: str) -> str:
     text = text.replace("|", "I")
-    return "\n".join(c for c in (_clean_line(ln.strip()) for ln in text.splitlines()) if c)
+    lines = [c for c in (_clean_line(ln.strip()) for ln in text.splitlines()) if c]
+    if len(lines) > 1 and any(_short_phrase(ln) for ln in lines):
+        lines = [ln for ln in lines if not _text_junk(ln) or _short_phrase(ln)]  # müra-rida välja, päris lühivastus alles
+    if lines:
+        lines[0] = _strip_prefix(lines[0])
+    return "\n".join(c for c in lines if c)
 
 
 def is_junk(text: str) -> bool:
-    """Tõene, kui tekst ei näe välja nagu inglise subtiiter (liiga vähe tähti või sõnu)."""
+    """Tõene, kui tekst ei näe välja nagu inglise subtiiter (liiga vähe tähti või sõnu).
+
+    Mitmerealisest tekstist päästab päris lause (>= 2 usutavat sõna) ka siis, kui teine rida on müra."""
+    if not _text_junk(text):
+        return False
+    lines = [ln for ln in text.splitlines() if ln.strip()]
+    return not (len(lines) > 1 and any(_short_phrase(ln) or (_good_words(ln) >= 2 and not _text_junk(ln)) for ln in lines))
+
+
+def _short_phrase(line: str) -> bool:
+    """Lühike, suurtähega algav ja kirjavahemärgiga lõppev tavasõna/fraas ("Yes.", "Okay.", "Brothers!")."""
+    line = line.strip()
+    if not _SHORT_PHRASE_RE.match(line):
+        return False
+    words = [w.lower() for w in _ANY_WORD_RE.findall(line)]
+    return bool(words) and all(w in _SHORT_WORDS or w in _PHRASE_WORDS for w in words)
+
+
+def _good_words(text: str) -> int:
+    return sum(1 for w in _ANY_WORD_RE.findall(text) if len(w) > 3 or w.lower() in _SHORT_WORDS and w not in {"a", "A", "I"})
+
+
+def _text_junk(text: str) -> bool:
     flat = re.sub(r"[\s.,!?'’\"\-:;]", "", text)  # tavaline kirjavahemärk ei ole müra
     if not flat:
         return True
     letters = sum(c.isalpha() for c in flat)
     if letters < 2 or letters / len(flat) < 0.7:
         return True
-    words = [w for w in _WORD_RE.findall(text) if re.search(r"[aeiouyAEIOUY]", w) or len(w) <= 2]
-    return len(words) < 1
+    words = [w for w in _ANY_WORD_RE.findall(text) if w not in {"a", "A", "I"}]  # üksik a/I ei tõenda midagi
+    if letters <= 3:
+        # väga lühike: ainult suurtähega algav tavaline sõna ("Yes.", "No.", "Oh.")
+        return not (len(words) == 1 and words[0][0].isupper() and len(words[0]) >= 2 and words[0].lower() in _SHORT_WORDS)
+    good = [w for w in words if len(w) > 3 or w.lower() in _SHORT_WORDS]
+    return not good or len(good) / len(words) < MIN_GOOD_RATIO
 
 
 def plausible_english(text: str) -> bool:
