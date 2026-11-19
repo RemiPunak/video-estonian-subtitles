@@ -8,6 +8,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import media
+
 TEXT_CODECS = {"subrip", "srt", "ass", "ssa", "mov_text", "webvtt", "text"}
 VIDEO_EXT = {".mkv", ".mp4", ".avi", ".m4v", ".mov", ".wmv", ".ts"}
 EN_LANGS = {"eng", "en", "enm"}
@@ -212,10 +214,7 @@ def transcribe(video: Path, work: Path, model_size: str = "large-v3") -> Path:
     import numpy as np
 
     print("  Võtan välja heli...")
-    pcm = subprocess.run(
-        ["ffmpeg", "-v", "error", "-i", str(video), "-vn", "-ac", "1", "-ar", "16000", "-f", "f32le", "-"],
-        capture_output=True, check=True,
-    ).stdout
+    pcm = media.extract_audio_pcm(video)
     audio = np.frombuffer(pcm, dtype=np.float32)
     def run(device: str, compute_type: str) -> list:
         model = WhisperModel(model_size, device=device, compute_type=compute_type)

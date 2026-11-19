@@ -21,6 +21,7 @@ from pathlib import Path
 import numpy as np
 import srt
 
+import media
 import srt_utils
 
 UA = "Mozilla/5.0 (estsub)"
@@ -142,9 +143,7 @@ def reference_times(video: Path) -> tuple[np.ndarray, str]:
 def _speech_onsets(video: Path) -> np.ndarray:
     from faster_whisper.vad import VadOptions, get_speech_timestamps
 
-    pcm = subprocess.run(
-        ["ffmpeg", "-v", "error", "-i", str(video), "-vn", "-ac", "1", "-ar", "16000", "-f", "f32le", "-"],
-        capture_output=True, check=True).stdout
+    pcm = media.extract_audio_pcm(video)
     audio = np.frombuffer(pcm, dtype=np.float32)
     ts = get_speech_timestamps(audio, VadOptions(min_silence_duration_ms=300, speech_pad_ms=0))
     return np.array([t["start"] / 16000 for t in ts])
