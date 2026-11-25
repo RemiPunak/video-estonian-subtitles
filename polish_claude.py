@@ -114,6 +114,8 @@ def polish(
             "toimeta": [{"id": i, "en": source[i], "et": draft[i]} for i in chunk],
         }
         note = "" if source_lang == "EN" else f"Originaal (väli \"en\") on DeepL-i keelekoodiga {source_lang}, mitte inglise keeles.\n"
+        if any(not draft[i] for i in chunk):
+            note += "Kui mustand (et) on tühi, tõlgi see rida originaali põhjal nullist."
         prompt = f"Film: {title}\n{note}\n" + json.dumps(payload, ensure_ascii=False, indent=1)
         out, err = _ask(cmd, prompt)
         if out is None:

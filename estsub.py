@@ -89,6 +89,11 @@ def translate_video(video: Path, args: argparse.Namespace, online_cache: dict | 
 
         from translate_deepl import translate
         draft = translate(source, src_lang)
+        if missing := [i for i in source if not draft.get(i)]:  # DeepL kvoot sai otsa: ülejäänu tõlgib Claude
+            from polish_claude import polish as claude_translate
+            done = claude_translate(source, {i: "" for i in missing}, movie_title(video),
+                                    model=args.model, source_lang=src_lang)
+            draft.update({i: done.get(i) or source[i] for i in missing})
 
         final = draft
         if args.engine == "hybrid":
