@@ -9,6 +9,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import library  # noqa: E402
+import pipeline  # noqa: E402
 import source  # noqa: E402
 
 
@@ -71,31 +72,31 @@ class LibraryPhases(unittest.TestCase):
             self.assertEqual([f.name for f in found], ["b.mkv"])
 
     def test_ac5_declined_translation_does_not_translate(self):
-        estsub = mock.Mock()
-        estsub.confirm.return_value = False
-        out = library.phase2_translate([Path("a.mkv")], make_args(), estsub)
-        estsub.translate_video.assert_not_called()
+        with mock.patch.object(pipeline, "confirm", return_value=False), \
+                mock.patch.object(pipeline, "translate_video") as tv:
+            out = library.phase2_translate([Path("a.mkv")], make_args())
+        tv.assert_not_called()
         self.assertEqual(out, [])
 
     def test_yes_translate_translates_and_collects_whisper_candidates(self):
-        estsub = mock.Mock()
-        estsub.translate_video.side_effect = source.WhisperNeeded(Path("a.mkv"))
-        out = library.phase2_translate([Path("a.mkv")], make_args(yes_translate=True), estsub)
-        estsub.translate_video.assert_called_once()
-        self.assertFalse(estsub.translate_video.call_args.kwargs["allow_whisper"])
+        with mock.patch.object(pipeline, "translate_video",
+                               side_effect=source.WhisperNeeded(Path("a.mkv"))) as tv:
+            out = library.phase2_translate([Path("a.mkv")], make_args(yes_translate=True))
+        tv.assert_called_once()
+        self.assertFalse(tv.call_args.kwargs["allow_whisper"])
         self.assertEqual(out, [Path("a.mkv")])
 
     def test_ac3_phase3_skips_when_not_confirmed(self):
-        estsub = mock.Mock()
-        estsub.ask_whisper.return_value = False
-        library.phase3_whisper([Path("a.mkv")], make_args(), estsub)
-        estsub.translate_video.assert_not_called()
+        with mock.patch.object(pipeline, "ask_whisper", return_value=False), \
+                mock.patch.object(pipeline, "translate_video") as tv:
+            library.phase3_whisper([Path("a.mkv")], make_args())
+        tv.assert_not_called()
 
     def test_phase3_translates_with_whisper_when_confirmed(self):
-        estsub = mock.Mock()
-        estsub.ask_whisper.return_value = True
-        library.phase3_whisper([Path("a.mkv")], make_args(), estsub)
-        self.assertTrue(estsub.translate_video.call_args.kwargs["allow_whisper"])
+        with mock.patch.object(pipeline, "ask_whisper", return_value=True), \
+                mock.patch.object(pipeline, "translate_video") as tv:
+            library.phase3_whisper([Path("a.mkv")], make_args())
+        self.assertTrue(tv.call_args.kwargs["allow_whisper"])
 
 
 class PlexRefresh(unittest.TestCase):
@@ -135,9 +136,8 @@ class PlexRefresh(unittest.TestCase):
 
 class ConfirmNonInteractive(unittest.TestCase):
     def test_ac3_confirm_is_false_without_tty(self):
-        import estsub
         with mock.patch.object(sys, "stdin", mock.Mock(isatty=lambda: False)):
-            self.assertFalse(estsub.confirm("?"))
+            self.assertFalse(pipeline.confirm("?"))
 
 
 if __name__ == "__main__":

@@ -201,10 +201,10 @@ def find_synced(video: Path, lang: str, ref_cache: dict) -> list[srt.Subtitle] |
     print(f"  OpenSubtitles [{lang}] '{title}' ({year}): {len(items)} tulemust")
     if not items:
         return None
-    if "ref" not in ref_cache:
-        ref_cache["ref"] = reference_times(video)
-        print(f"  Ajastuse võrdlusalus: {ref_cache['ref'][1]}, {len(ref_cache['ref'][0])} punkti")
-    ref, kind = ref_cache["ref"]
+    if video not in ref_cache:  # võti on video tee: --library jagab sama cache'i mitme video vahel
+        ref_cache[video] = reference_times(video)
+        print(f"  Ajastuse võrdlusalus: {ref_cache[video][1]}, {len(ref_cache[video][0])} punkti")
+    ref, kind = ref_cache[video]
     threshold = 0.45 if kind.startswith("subtiitri") else 0.30
 
     fps = _video_fps(video)

@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import deepl  # noqa: E402
 
+import pipeline  # noqa: E402
 import polish_claude  # noqa: E402
 import translate_deepl  # noqa: E402
 
@@ -64,24 +65,47 @@ class Quota(unittest.TestCase):
         with self.assertRaises(deepl.ConnectionException):
             self.run_deepl(translator(0, 10**6, tt), {1: "Hello"})
 
-    def test_claude_fills_missing_lines(self):
+    def run_translate_texts(self, engine, answer):
+        """DeepL tõlkis ainult 1. rea; `answer` on Claude'i vastus {id: tekst}."""
         prompts = []
 
         def ask(cmd, prompt):
             prompts.append(prompt)
-            return {"structured_output": {"lines": [{"id": 2, "text": "Tere B"}, {"id": 3, "text": "Tere C"}]}}, ""
+            return {"structured_output": {"lines": [{"id": i, "text": t} for i, t in answer.items()]}}, ""
 
         source = {1: "Hello A", 2: "Hello B", 3: "Hello C"}
-        draft = {1: "Tere A"}
-        missing = [i for i in source if not draft.get(i)]
-        with mock.patch.object(polish_claude, "_claude_cmd", return_value=["claude"]), \
-                mock.patch.object(polish_claude, "_ask", side_effect=ask):
-            done = polish_claude.polish(source, {i: "" for i in missing}, "Film")
-        draft.update(done)
+        with mock.patch.object(translate_deepl, "translate", return_value={1: "Tere A"}), \
+                mock.patch.object(polish_claude, "_claude_cmd", return_value=["claude"]), \
+                mock.patch.object(polish_claude, "_ask", side_effect=ask), \
+                mock.patch.object(polish_claude, "polish", wraps=polish_claude.polish) as polish:
+            draft, final = pipeline.translate_texts(source, "Film", engine, "m", "EN")
+        return draft, final, prompts, polish
+
+    def test_claude_fills_missing_lines(self):
+        draft, final, prompts, polish = self.run_translate_texts("deepl", {2: "Tere B", 3: "Tere C"})
         self.assertEqual(draft, {1: "Tere A", 2: "Tere B", 3: "Tere C"})
+        self.assertEqual(final, draft)
         self.assertEqual(len(prompts), 1)
         self.assertIn("nullist", prompts[0])
+        self.assertEqual(polish.call_args.args[1], {2: "", 3: ""})  # ainult puuduvad read
 
+    def test_hybrid_fallback_is_a_single_polish_pass(self):
+        draft, final, prompts, polish = self.run_translate_texts("hybrid", {1: "Tere, A", 2: "Tere B"})
+        polish.assert_called_once()
+        self.assertEqual(polish.call_args.args[1], {1: "Tere A", 2: "", 3: ""})  # puuduvad read tühja mustandiga
+        self.assertEqual(len(prompts), 1)
+        self.assertIn("nullist", prompts[0])
+        # 3. rida jäi Claude'ilt tulemata -> lähtetekst, tühje ridu pole
+        self.assertEqual(final, {1: "Tere, A", 2: "Tere B", 3: "Hello C"})
+        self.assertEqual(draft, {1: "Tere A", 2: "Tere B", 3: "Hello C"})
+
+    def test_hybrid_without_fallback_polishes_deepl_draft(self):
+        full = {1: "Tere A", 2: "Tere B"}
+        with mock.patch.object(translate_deepl, "translate", return_value=dict(full)), \
+                mock.patch.object(polish_claude, "polish", return_value={1: "Tere, A", 2: "Tere B"}) as polish:
+            draft, final = pipeline.translate_texts({1: "Hello A", 2: "Hello B"}, "Film", "hybrid", "m", "DE")
+        polish.assert_called_once_with({1: "Hello A", 2: "Hello B"}, full, "Film", model="m", source_lang="DE")
+        self.assertEqual((draft, final), (full, {1: "Tere, A", 2: "Tere B"}))
 
 if __name__ == "__main__":
     unittest.main()

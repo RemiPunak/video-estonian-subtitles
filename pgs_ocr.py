@@ -160,14 +160,21 @@ def ensure_language(code: str) -> None:
     urllib.request.urlretrieve(TESSDATA_URL.format(code=code), target)
 
 
+def run_tesseract(exe: str, png: Path, tessdata: Path, code: str, psm: int = 6) -> str:
+    """Käivitab Tesseracti ühel PNG-l ja tagastab toorteksti. Ajutise PNG kustutab kutsuja."""
+    r = subprocess.run(
+        [exe, str(png), "stdout", "--tessdata-dir", str(tessdata), "-l", code, "--psm", str(psm)],
+        capture_output=True, text=True, encoding="utf-8",
+    )
+    return r.stdout
+
+
 def _ocr_one(exe: str, code: str, img: Image.Image, tmp: Path, key: str) -> str:
     png = tmp / f"{key}.png"
     img.save(png)
-    r = subprocess.run(
-        [exe, str(png), "stdout", "--tessdata-dir", str(TESSDATA_DIR), "-l", code, "--psm", "6"],
-        capture_output=True, text=True, encoding="utf-8",
-    )
-    return "\n".join(ln.strip() for ln in r.stdout.splitlines() if ln.strip())
+    out = run_tesseract(exe, png, TESSDATA_DIR, code)
+    png.unlink(missing_ok=True)
+    return "\n".join(ln.strip() for ln in out.splitlines() if ln.strip())
 
 
 def _fix(text: str, code: str) -> str:

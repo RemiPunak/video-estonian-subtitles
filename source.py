@@ -11,7 +11,6 @@ from pathlib import Path
 import media
 
 TEXT_CODECS = {"subrip", "srt", "ass", "ssa", "mov_text", "webvtt", "text"}
-VIDEO_EXT = {".mkv", ".mp4", ".avi", ".m4v", ".mov", ".wmv", ".ts"}
 EN_LANGS = {"eng", "en", "enm"}
 IMAGE_CODECS = {"hdmv_pgs_subtitle"}  # OCR toetab ainult PGS-i; VobSub jääb vahele
 
@@ -65,9 +64,9 @@ def find_local(video: Path, lang: str) -> Path | None:
     """
     root = video.parent
     stem = video.stem.lower()
-    own_output = video.with_name(video.stem + ".et.srt")
+    own_output = media.et_srt_path(video)
     sole_video = sum(
-        1 for f in root.iterdir() if f.is_file() and f.suffix.lower() in VIDEO_EXT and "sample" not in f.stem.lower()
+        1 for f in root.iterdir() if f.is_file() and media.is_video(f) and not media.is_sample(f)
     ) <= 1
     cands = []
     for f in root.rglob("*.srt"):

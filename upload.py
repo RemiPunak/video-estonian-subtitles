@@ -16,6 +16,7 @@ from pathlib import Path
 import srt
 
 import adclean
+import media
 
 CDP_URL = "http://127.0.0.1:9222"
 UPLOAD_URL = "https://www.opensubtitles.org/en/upload"
@@ -44,7 +45,7 @@ def _imdb_id(video: Path, args: argparse.Namespace, confirm) -> str | None:
 
 def upload_video(video: Path, args: argparse.Namespace, confirm) -> bool:
     """Laeb video `.et.srt` üles. True = üles laaditud."""
-    srt_file = video.with_name(video.stem + ".et.srt")
+    srt_file = media.et_srt_path(video)
     if not srt_file.exists():
         print(f"  Jäetud vahele: {srt_file.name} puudub.")
         return False

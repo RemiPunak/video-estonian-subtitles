@@ -212,14 +212,12 @@ def _tesseract():
 
 
 def _ocr(exe: str, tessdata: Path, img: Image.Image, tmp: Path, key: str, psm: int = 6) -> str:
+    import pgs_ocr
     png = tmp / f"{key}.png"
     img.save(png)
-    r = subprocess.run(
-        [exe, str(png), "stdout", "--tessdata-dir", str(tessdata), "-l", "eng", "--psm", str(psm)],
-        capture_output=True, text=True, encoding="utf-8",
-    )
+    out = pgs_ocr.run_tesseract(exe, png, tessdata, "eng", psm)
     png.unlink(missing_ok=True)
-    return _clean(r.stdout)
+    return _clean(out)
 
 
 def _grab_band(video: Path, t: float, geom: tuple[int, int, int]) -> np.ndarray | None:

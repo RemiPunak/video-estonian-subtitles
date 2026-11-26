@@ -9,9 +9,9 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+import media
+import pipeline
 from source import WhisperNeeded, is_estonian_audio
-
-VIDEO_EXT = {".mkv", ".mp4", ".avi", ".m4v", ".mov", ".wmv", ".ts"}
 
 
 def _excluded(path: Path, excludes: list[Path]) -> bool:
@@ -27,9 +27,9 @@ def find_videos(roots: list[Path], excludes: list[Path]) -> list[Path]:
             print(f"Hoiatus: kausta pole: {root}")
             continue
         for f in root.rglob("*"):
-            if not f.is_file() or f.suffix.lower() not in VIDEO_EXT:
+            if not f.is_file() or not media.is_video(f):
                 continue
-            if "sample" in f.stem.lower() or "_work" in f.parts or _excluded(f, excludes):
+            if media.is_sample(f) or "_work" in f.parts or _excluded(f, excludes):
                 continue
             found.append(f)
     return sorted(found)
@@ -39,7 +39,7 @@ def pending(videos: list[Path], force: bool = False) -> list[Path]:
     """Videod, millel pole `.et.srt` ja mille heli pole eesti keeles."""
     todo = []
     for v in videos:
-        if v.with_name(v.stem + ".et.srt").exists() and not force:
+        if media.et_srt_path(v).exists() and not force:
             continue
         if is_estonian_audio(v):
             continue
@@ -47,14 +47,14 @@ def pending(videos: list[Path], force: bool = False) -> list[Path]:
     return todo
 
 
-def phase1_free(videos: list[Path], args: argparse.Namespace, estsub) -> list[Path]:
+def phase1_free(videos: list[Path], args: argparse.Namespace) -> list[Path]:
     """Tasuta samm kõigile. Tagastab videod, millele eestikeelset faili ei leitud."""
     cache = None if args.no_online else {}
     remaining = []
     for v in videos:
         print(f"\n=== {v.name} ===")
         try:
-            if not estsub.try_free_estonian(v, args, cache):
+            if not pipeline.try_free_estonian(v, args, cache):
                 remaining.append(v)
         except Exception as e:  # üks vigane film ei tohi kogu läbimist peatada
             print(f"  Viga ({type(e).__name__}: {e}), jätkan järgmisega.")
@@ -62,14 +62,14 @@ def phase1_free(videos: list[Path], args: argparse.Namespace, estsub) -> list[Pa
     return remaining
 
 
-def phase2_translate(videos: list[Path], args: argparse.Namespace, estsub) -> list[Path]:
+def phase2_translate(videos: list[Path], args: argparse.Namespace) -> list[Path]:
     """Üks kinnitus kogu partii tõlkeks. Tagastab videod, mis vajavad Whisperit."""
     if not videos:
         return []
     print(f"\nEestikeelset faili ei leitud {len(videos)} filmile:")
     for v in videos:
         print(f"  - {v}")
-    if not (args.yes_translate or estsub.confirm(f"Tõlgin need ingliskeelsest lähtest (DeepL + Claude)?")):
+    if not (args.yes_translate or pipeline.confirm(f"Tõlgin need ingliskeelsest lähtest (DeepL + Claude)?")):
         print("Tõlget ei tehtud.")
         return []
     cache = None if args.no_online else {}
@@ -77,7 +77,7 @@ def phase2_translate(videos: list[Path], args: argparse.Namespace, estsub) -> li
     for v in videos:
         print(f"\n=== {v.name} ===")
         try:
-            estsub.translate_video(v, args, cache, allow_whisper=False)
+            pipeline.translate_video(v, args, cache, allow_whisper=False)
         except WhisperNeeded:
             needs_whisper.append(v)
         except (Exception, SystemExit) as e:
@@ -85,29 +85,27 @@ def phase2_translate(videos: list[Path], args: argparse.Namespace, estsub) -> li
     return needs_whisper
 
 
-def phase3_whisper(videos: list[Path], args: argparse.Namespace, estsub) -> None:
+def phase3_whisper(videos: list[Path], args: argparse.Namespace) -> None:
     """Whisper filmi kaupa, ainult selge kinnitusega."""
     if not videos:
         return
     print(f"\n{len(videos)} filmil pole ühtegi tasuta lähtesubtiitrit. Kõnetuvastus on kallis (aeg + GPU).")
     cache = None if args.no_online else {}
     for v in videos:
-        if not estsub.ask_whisper(v):
+        if not pipeline.ask_whisper(v):
             print("  Jäetud vahele.")
             continue
         try:
-            estsub.translate_video(v, args, cache, allow_whisper=True)
+            pipeline.translate_video(v, args, cache, allow_whisper=True)
         except (Exception, SystemExit) as e:
             print(f"  Viga ({type(e).__name__}: {e}), jätkan järgmisega.")
 
 
 def run(args: argparse.Namespace) -> None:
-    import estsub
-
     videos = find_videos(args.library, args.exclude)
     todo = pending(videos, force=args.force)
     print(f"Videoid kokku: {len(videos)}, vajab subtiitreid: {len(todo)}")
-    remaining = phase1_free(todo, args, estsub)
-    needs_whisper = phase2_translate(remaining, args, estsub)
-    phase3_whisper(needs_whisper, args, estsub)
+    remaining = phase1_free(todo, args)
+    needs_whisper = phase2_translate(remaining, args)
+    phase3_whisper(needs_whisper, args)
     print("\nKogu läbimine valmis. Plexis tee uutel filmidel Refresh Metadata.")

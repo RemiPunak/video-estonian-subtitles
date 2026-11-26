@@ -122,9 +122,9 @@ def polish(
             out, err = _ask(cmd, prompt)  # üks kordus
         if out is None:
             failures += 1
-            print(f"  Claude viga, partii {start}: {err}. Jätan DeepL-i versiooni.")
+            print(f"  Claude viga, partii {start}: {err}. Jätan need read muutmata.")
             if failures >= 3:
-                print("  Liiga palju vigu järjest (tellimuse limiit?). Ülejäänud read jäävad DeepL-i kujule.")
+                print("  Liiga palju vigu järjest (tellimuse limiit?). Ülejäänud read jäävad muutmata.")
                 break
             continue
         failures = 0
