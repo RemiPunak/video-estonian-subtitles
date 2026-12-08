@@ -82,6 +82,7 @@ class Flow(unittest.TestCase):
             (source, "duration_seconds", dict(return_value=5400.0)),
             (hardsub_ocr, "detect", dict(return_value=False)),
             (online, "search", dict(side_effect=AssertionError("võrgukutse"))),
+            (online, "search_subdl", dict(side_effect=AssertionError("võrgukutse"))),
             (polish_claude, "_claude_cmd", dict(return_value=["claude"])),
             (polish_claude, "_ask", dict(side_effect=AssertionError("claude -p kutse"))),
             (translate_deepl, "_translator", dict(side_effect=AssertionError("DeepL kutse"))),
@@ -190,7 +191,7 @@ class LibraryOnlineCache(unittest.TestCase):
                 videos.append(Path(d) / name / f"{name}.mkv")
                 videos[-1].write_bytes(b"x")
             ref = (np.array([1.0, 2.0, 3.0]), "subtiitrirada #2 (subrip)")
-            with mock.patch.object(online, "search", return_value=[{"rating": 1}]), \
+            with mock.patch.object(online, "search", return_value=[{"rating": 1}]),                     mock.patch.object(online, "search_subdl", return_value=[]), \
                     mock.patch.object(online, "download", return_value=None), \
                     mock.patch.object(online, "_video_fps", return_value=24.0), \
                     mock.patch.object(online.time, "sleep"), \

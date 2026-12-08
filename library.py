@@ -96,7 +96,7 @@ def phase3_whisper(videos: list[Path], args: argparse.Namespace) -> None:
             print("  Jäetud vahele.")
             continue
         try:
-            pipeline.translate_video(v, args, cache, allow_whisper=True)
+            pipeline.translate_video(v, args, cache, allow_whisper=True, whisper_only=True)
         except (Exception, SystemExit) as e:
             print(f"  Viga ({type(e).__name__}: {e}), jätkan järgmisega.")
 

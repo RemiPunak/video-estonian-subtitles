@@ -24,7 +24,9 @@ python estsub.py film.mkv --keep-intermediate --force # vahefailid kausta _work/
 
 **Kõigepealt otsitakse video kaustast ja alamkaustadest** (kuni 2 taset, nt `Subs/2_English.srt` või `Subs/<video nimi>/…`) eestikeelset `.srt`-faili (`est`, `estonian`, `eesti` nimes). Kui see leitakse, kopeeritakse see `Film.et.srt`-ks ja tõlkimist ei tehta.
 
-Seejärel otsitakse internetist (OpenSubtitles) valmis eestikeelseid subtiitreid. Leitud fail sünkroonitakse automaatselt videoga: kiirus (PAL 25 fps ↔ 23,976 fps) ja nihe leitakse videos oleva subtiitriraja (ka PGS) või kõnelõikude järgi. Kui sobiv fail leitakse, tõlkimist ei tehta. Lipp `--no-online` lülitab otsingu välja.
+Seejärel otsitakse internetist (OpenSubtitles ja SubDL) valmis eestikeelseid subtiitreid. Leitud fail sünkroonitakse automaatselt videoga: kiirus (PAL 25 fps ↔ 23,976 fps) ja nihe leitakse videos oleva subtiitriraja (ka PGS) või kõnelõikude järgi. Kui sobiv fail leitakse, tõlkimist ei tehta. Lipp `--no-online` lülitab otsingu välja.
+
+SubDL on valikuline teine allikas: määra keskkonnamuutuja `SUBDL_API_KEY` (tasuta võti subdl.com-ist). Võtmeta jäetakse SubDL vahele ja OpenSubtitles töötab edasi. Tasuta plaani limiidid: 2000 otsingut päevas ja 300 allalaadimist päevas IP kohta (allalaadimine käib ilma võtmeta). Kandidaadid segatakse allikate vahel vaheldumisi.
 
 Kui eestikeelset faili pole, valitakse tõlke lähe järgmises järjekorras:
 1. Video kaustas või alamkaustas on ingliskeelne `.srt` (`Film.en.srt`, `Film.srt`, `Subs/2_English.srt`). Eelistatakse mitte-forced ja mitte-SDH faili.

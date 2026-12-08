@@ -97,6 +97,34 @@ class LibraryPhases(unittest.TestCase):
                 mock.patch.object(pipeline, "translate_video") as tv:
             library.phase3_whisper([Path("a.mkv")], make_args())
         self.assertTrue(tv.call_args.kwargs["allow_whisper"])
+        self.assertTrue(tv.call_args.kwargs["whisper_only"])  # the free cascade is not repeated
+
+
+class ConfirmedWhisperDoesNotRerunCascade(unittest.TestCase):
+    def test_process_runs_free_sources_once_even_when_whisper_confirmed(self):
+        import hardsub_ocr
+        import online
+        with tempfile.TemporaryDirectory() as d:
+            video = Path(d) / "Film (2020)" / "Film.mkv"
+            video.parent.mkdir()
+            video.write_bytes(b"x")
+            srt_file = Path(d) / "w.srt"
+            srt_file.write_text("1\n00:00:01,000 --> 00:00:02,000\nHi\n\n", encoding="utf-8")
+            with mock.patch.object(pipeline, "is_estonian_audio", return_value=False), \
+                    mock.patch.object(pipeline, "try_free_estonian", return_value=False), \
+                    mock.patch.object(source, "find_local", return_value=None), \
+                    mock.patch.object(source, "extract_embedded", return_value=None), \
+                    mock.patch.object(online, "find_synced", return_value=None) as fs, \
+                    mock.patch.object(hardsub_ocr, "detect", return_value=False) as det, \
+                    mock.patch.object(source, "transcribe", return_value=srt_file) as tr, \
+                    mock.patch.object(pipeline, "ask_whisper", return_value=True), \
+                    mock.patch.object(pipeline, "translate_texts",
+                                      side_effect=lambda s, *a, **k: (dict(s), dict(s))), \
+                    mock.patch.object(pipeline, "refresh_plex"):
+                pipeline.process(video, make_args(no_online=False))
+            fs.assert_called_once()
+            det.assert_called_once()
+            tr.assert_called_once()
 
 
 class PlexRefresh(unittest.TestCase):

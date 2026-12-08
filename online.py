@@ -1,4 +1,4 @@
-"""Valmis subtiitrite otsimine OpenSubtitlesist ja nende sünkroonimine videoga.
+"""Valmis subtiitrite otsimine OpenSubtitlesist ja SubDL-ist ning nende sünkroonimine videoga.
 
 Ajastuse võrdlusalus on videos oleva subtiitriraja (ka PGS) sündmuste ajad. Kui rada pole,
 kasutatakse kõnelõikude algusi (faster-whisperi VAD). Leitud fail venitatakse ja nihutatakse
@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import re
 import subprocess
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
@@ -26,11 +28,18 @@ import srt_utils
 
 UA = "Mozilla/5.0 (estsub)"
 SEARCH_URL = "https://www.opensubtitles.org/en/search/sublanguageid-{lang}/moviename-{name}/simplexml"
+SUBDL_SEARCH_URL = "https://api.subdl.com/api/v1/subtitles"
+SUBDL_DL_URL = "https://dl.subdl.com"
+# OpenSubtitlesi kood -> SubDL kood (suurtähtedega). ET on kinnitamata: paranda siin.
+SUBDL_LANGS = {"eng": "EN", "est": "ET"}
 MAX_CANDIDATES = 6
 # PAL (25) <-> film (23.976) kiiruse suhted
 RATIOS = (1.0, 25 / 23.976, 23.976 / 25, 25 / 24, 24 / 25)
 SPAM = re.compile(r"getray|opensubtitles|osdb\.link|advertise your|become vip|subtiitrite otsimisest|"
                   r"api\.open|addic7ed|yts\.|\bwww\.", re.IGNORECASE)
+
+
+_subdl_warned = False
 
 
 @dataclass
@@ -44,11 +53,7 @@ class Candidate:
 # ---------- otsing ----------
 
 def parse_title(video: Path) -> tuple[str, str | None]:
-    for name in (video.parent.name, video.stem):
-        m = re.match(r"^(.+?)[\s._]*[(\[]?((?:19|20)\d{2})[)\]]?", name)
-        if m:
-            return re.sub(r"[._]", " ", m.group(1)).strip(), m.group(2)
-    return re.sub(r"[._]", " ", video.stem), None
+    return media.parse_title(video)
 
 
 def _get(url: str) -> bytes:
@@ -76,7 +81,72 @@ def search(title: str, year: str | None, lang: str) -> list[dict]:
         if tag("files") not in ("1", ""):
             continue  # mitme CD-ga väljalase
         out.append({"id": tag("idsubtitle"), "url": tag("download"), "release": tag("releasename"),
-                    "rating": float(tag("subrating") or 0)})
+                    "rating": float(tag("subrating") or 0), "source": "opensubtitles"})
+    return out
+
+
+def _subdl_query(key: str, params: dict) -> tuple[list[dict], str | None]:
+    """One SubDL query. Returns (results, error message); the caller decides whether to print it.
+    The key is never written to the output: the message has no URL or exception text."""
+    query = urllib.parse.urlencode({"api_key": key, "client": "custom_integration", "subs_per_page": 30,
+                                    **params})
+    try:
+        data = json.loads(_get(f"{SUBDL_SEARCH_URL}?{query}").decode("utf-8", "replace"))
+    except urllib.error.HTTPError as e:
+        return [], f"HTTP {e.code}"
+    except (OSError, ValueError) as e:
+        return [], type(e).__name__
+    if not isinstance(data, dict) or not data.get("status"):
+        err = str(data.get("error", "tundmatu viga")) if isinstance(data, dict) else "tundmatu vastus"
+        if "can't find movie or tv" in err.lower():
+            return [], None  # nothing found is zero results, not a failure
+        return [], err.replace(key, '***')[:100]
+    return [x for x in data.get("subtitles") or [] if isinstance(x, dict) and x.get("url")], None
+
+
+def search_subdl(title: str, year: str | None, lang: str, video: Path | None = None) -> list[dict]:
+    global _subdl_warned
+    key = os.environ.get("SUBDL_API_KEY")
+    if not key:
+        if not _subdl_warned:
+            print("  SUBDL_API_KEY puudub, SubDL jäetakse vahele.")
+            _subdl_warned = True
+        return []
+    code = SUBDL_LANGS.get(lang)
+    if not code:
+        return []
+    base = {"languages": code}
+    queries = [{**base, "film_name": title, "type": "movie", **({"year": year} if year else {})}]
+    if video is not None:
+        queries.append({**base, "file_name": video.name})  # varuvariant, kui pealkirjaga ei leitud
+    error = None
+    for params in queries:
+        subs, error = _subdl_query(key, params)
+        out = []
+        for x in subs:
+            if x.get("full_season"):
+                continue
+            url = str(x["url"])
+            out.append({"id": Path(url).stem, "url": SUBDL_DL_URL + url,
+                        "release": x.get("release_name") or x.get("name") or "",
+                        "rating": 0.0, "source": "subdl"})
+        if out:
+            return out
+    if error:  # print only when the last query failed too
+        print(f"  SubDL otsing ebaõnnestus: {error}")
+    return []
+
+
+def _mix(items: list[dict], limit: int = MAX_CANDIDATES) -> list[dict]:
+    """Vaheldumisi allikate vahel (kummagi sees rating'u järgi), et ükski allikas ei jääks piirist välja."""
+    groups: dict[str, list[dict]] = {}
+    for it in sorted(items, key=lambda x: -x["rating"]):
+        groups.setdefault(it.get("source", "opensubtitles"), []).append(it)
+    out = []
+    while len(out) < limit and any(groups.values()):
+        for g in groups.values():
+            if g and len(out) < limit:
+                out.append(g.pop(0))
     return out
 
 
@@ -199,6 +269,10 @@ def find_synced(video: Path, lang: str, ref_cache: dict) -> list[srt.Subtitle] |
     title, year = parse_title(video)
     items = search(title, year, lang)
     print(f"  OpenSubtitles [{lang}] '{title}' ({year}): {len(items)} tulemust")
+    sdl = search_subdl(title, year, lang, video)
+    if sdl:
+        print(f"  SubDL [{lang}]: {len(sdl)} tulemust")
+    items = items + sdl
     if not items:
         return None
     if video not in ref_cache:  # võti on video tee: --library jagab sama cache'i mitme video vahel
@@ -210,7 +284,7 @@ def find_synced(video: Path, lang: str, ref_cache: dict) -> list[srt.Subtitle] |
     fps = _video_fps(video)
     best = None
     seen_texts = set()
-    for item in sorted(items, key=lambda x: -x["rating"])[:MAX_CANDIDATES]:
+    for item in _mix(items):
         cand = download(item, lang, fps)
         time.sleep(1)  # viisakas tempo
         if not cand:

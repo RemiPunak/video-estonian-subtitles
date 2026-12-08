@@ -10,6 +10,9 @@ from pathlib import Path
 
 import media
 
+# Must be set before huggingface_hub / faster_whisper are imported (Windows symlink warning).
+os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+
 TEXT_CODECS = {"subrip", "srt", "ass", "ssa", "mov_text", "webvtt", "text"}
 EN_LANGS = {"eng", "en", "enm"}
 IMAGE_CODECS = {"hdmv_pgs_subtitle"}  # OCR toetab ainult PGS-i; VobSub jääb vahele
@@ -271,11 +274,15 @@ def duration_seconds(video: Path) -> float:
 
 
 def get_source(video: Path, work: Path, explicit: Path | None, online_cache: dict | None = None,
-               allow_whisper: bool = False) -> tuple[Path, str]:
+               allow_whisper: bool = False, whisper_only: bool = False) -> tuple[Path, str]:
     """Tagastab (lähte-SRT, DeepL lähtekeel). online_cache=None lülitab internetiotsingu välja.
 
     Järjekord: kohalik EN -> videosse pandud rajad (EN, siis muu võõrkeel; PGS OCR-iga) -> internet EN
-    -> põletatud subtiitrid (OCR) -> Whisper. Whisper käivitub ainult allow_whisper=True korral; muidu tõstetakse WhisperNeeded."""
+    -> põletatud subtiitrid (OCR) -> Whisper. Whisper käivitub ainult allow_whisper=True korral; muidu tõstetakse WhisperNeeded.
+    whisper_only=True (kasutaja kinnitas Whisperi pärast tühja kaskaadi) jätab tasuta sammud vahele."""
+    if whisper_only and allow_whisper and not explicit:
+        print("Subtiitreid pole, tuvastan kõne Whisperiga (kinnitatud)...")
+        return transcribe(video, work), "EN"
     if explicit:
         print(f"Lähe: {explicit}")
         return explicit, "EN"

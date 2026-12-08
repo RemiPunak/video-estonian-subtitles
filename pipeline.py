@@ -18,9 +18,7 @@ from source import WhisperNeeded, find_local, get_source, is_estonian_audio
 
 
 def movie_title(video: Path) -> str:
-    # Plexi kausta nimi on tavaliselt "Pealkiri (aasta)"
-    name = video.parent.name if re.search(r"\(\d{4}\)", video.parent.name) else video.stem
-    return re.sub(r"[._]", " ", name)
+    return media.parse_title(video)[0]
 
 
 def confirm(question: str) -> bool:
@@ -87,13 +85,15 @@ def translate_texts(source: dict[int, str], title: str, engine: str, model: str,
 
 
 def translate_video(video: Path, args: argparse.Namespace, online_cache: dict | None,
-                    allow_whisper: bool = False) -> None:
+                    allow_whisper: bool = False, whisper_only: bool = False) -> None:
     """2. samm: lähtetekst (inglise) -> DeepL -> Claude. Tõstab WhisperNeeded, kui allikat pole
-    ja allow_whisper on False."""
+    ja allow_whisper on False. whisper_only=True jätab tasuta allikate kaskaadi vahele (see on
+    juba läbi käidud ja ei andnud midagi)."""
     out = media.et_srt_path(video)
     work = Path(tempfile.mkdtemp(prefix="estsub_"))
     try:
-        src_path, src_lang = get_source(video, work, args.source, online_cache, allow_whisper=allow_whisper)
+        src_path, src_lang = get_source(video, work, args.source, online_cache, allow_whisper=allow_whisper,
+                                       whisper_only=whisper_only)
         subs = srt_utils.read_srt(src_path)
         if not subs:
             raise SystemExit("Lähtesubtiitrid on tühjad.")
@@ -152,7 +152,7 @@ def process(video: Path, args: argparse.Namespace) -> None:
         if not ask_whisper(video):
             print("Whisperit ei käivitatud. Subtiitreid ei tehtud.")
             raise SystemExit(1)
-        translate_video(video, args, online_cache, allow_whisper=True)
+        translate_video(video, args, online_cache, allow_whisper=True, whisper_only=True)
 
 
 def _rewrap(s):
