@@ -177,7 +177,7 @@ def translate_video(video: Path, args: argparse.Namespace, online_cache: dict | 
                                        whisper_only=whisper_only)
         hardsub = src_path.name.endswith(".hardsub.en.srt")
         if not (hardsub or whisper_only or args.source or src_path.name.endswith(".whisper.en.srt")):
-            src_path, hardsub = merge_with_hardsub(video, work, src_path)
+            src_path, _ = merge_with_hardsub(video, work, src_path)
         subs = srt_utils.read_srt(src_path)
         if not subs:
             raise SystemExit("Lähtesubtiitrid on tühjad.")
@@ -204,15 +204,6 @@ def translate_video(video: Path, args: argparse.Namespace, online_cache: dict | 
                              f"osaline tulemus: {partial}")
         result = _apply(subs, final)
         srt_utils.write_srt(out, result)
-        if hardsub:
-            import ass_out
-            import hardsub_ocr
-            try:
-                width, height, _ = hardsub_ocr._probe(video)
-            except Exception as e:
-                print(f"  Hoiatus: video resolutsiooni ei saanud ({type(e).__name__}), ASS jääb vahele.")
-            else:
-                ass_out.write_ass(out.with_suffix(".ass"), result, width, height)
         partial.unlink(missing_ok=True)
         changed = sum(1 for i in final if final[i] != draft[i])
         print(f"Valmis: {out}  ({len(result)} subtiitrit, Claude muutis {changed} rida)")

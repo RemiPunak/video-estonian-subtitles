@@ -1,4 +1,4 @@
-"""SRT + hardsub OCR liitmine, kõnelejasildid ja ASS-väljund; OCR, võrk, DeepL ja Claude mockitud."""
+"""SRT + hardsub OCR liitmine, kõnelejasildid ja ainult SRT-väljund; OCR, võrk, DeepL ja Claude mockitud."""
 import contextlib
 import io
 import sys
@@ -13,7 +13,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import srt  # noqa: E402
 
-import ass_out  # noqa: E402
 import hardsub_ocr  # noqa: E402
 import pipeline  # noqa: E402
 import srt_utils  # noqa: E402
@@ -66,31 +65,11 @@ class Merge(unittest.TestCase):
         self.assertEqual([s.content for s in m], ["Early", "Alpha beta gamma", "Completely other words"])
 
 
-class AssOut(unittest.TestCase):
-    def test_time_format(self):
-        self.assertEqual(ass_out.ass_time(timedelta(hours=1, minutes=2, seconds=3.456)), "1:02:03.46")
-        self.assertEqual(ass_out.ass_time(timedelta(seconds=0.5)), "0:00:00.50")
-
-    def test_file_content(self):
-        with tempfile.TemporaryDirectory() as d:
-            p = Path(d) / "x.et.ass"
-            ass_out.write_ass(p, [cue(1, 1, 2.5, "Tere\nmaailm"), cue(2, 3, 4, "{x}Teine")], 1920, 1080)
-            text = p.read_text(encoding="utf-8-sig")
-        self.assertIn("PlayResX: 1920", text)
-        self.assertIn("PlayResY: 1080", text)
-        style = next(l for l in text.splitlines() if l.startswith("Style:")).split(",")
-        self.assertEqual(style[15], "3")   # BorderStyle
-        self.assertEqual(style[18], "2")   # Alignment
-        self.assertIn("Dialogue: 1,0:00:01.00,0:00:02.50,Default,,0,0,0,,Tere\\Nmaailm", text)
-        self.assertIn("Dialogue: 0,0:00:01.00,0:00:02.50,Default,,0,0,0,,{\\an7\\pos(", text)  # kattev riba
-        self.assertIn(",(x)Teine", text)
-
-
 SRT_TEXT = "1\n00:00:10,000 --> 00:00:14,000\nWAAD (speaking Arabic): Hello there my friend\n"
 
 
 class PipelineFlow(unittest.TestCase):
-    def run_flow(self, hardsub, untranslated=False, extract_error=None, probe_error=None):
+    def run_flow(self, hardsub, untranslated=False, extract_error=None):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         d = Path(tmp.name)
@@ -116,7 +95,6 @@ class PipelineFlow(unittest.TestCase):
         patches = [
             mock.patch.object(hardsub_ocr, "detect", return_value=hardsub),
             mock.patch.object(hardsub_ocr, "extract", side_effect=fake_extract),
-            mock.patch.object(hardsub_ocr, "_probe", return_value=(1280, 720, 100.0), side_effect=probe_error),
             mock.patch.object(pipeline, "translate_texts", side_effect=fake_translate),
             mock.patch.object(pipeline, "retranslate_missing", side_effect=lambda s, f, *a, **k: pipeline.untranslated(s, f)),
         ]
@@ -129,34 +107,28 @@ class PipelineFlow(unittest.TestCase):
                 pass
         return d
 
-    def test_hardsub_writes_srt_and_ass_merged(self):
+    def test_hardsub_writes_only_srt_merged(self):
         d = self.run_flow(True)
         subs = srt.parse((d / "Film.et.srt").read_text(encoding="utf-8"))
         self.assertEqual(len(list(subs)), 2)
-        ass = (d / "Film.et.ass").read_text(encoding="utf-8-sig")
-        self.assertIn("PlayResY: 720", ass)
-        self.assertEqual(ass.count("Dialogue:"), 4)
+        self.assertEqual(sorted(p.name for p in d.glob("*.ass")), [])
+        self.assertEqual(sorted(p.name for p in d.glob("Film.et*")), ["Film.et.srt"])
 
-    def test_no_hardsub_no_ass_and_srt_unchanged_flow(self):
+    def test_no_hardsub_srt_unchanged_flow(self):
         d = self.run_flow(False)
         self.assertTrue((d / "Film.et.srt").exists())
-        self.assertFalse((d / "Film.et.ass").exists())
+        self.assertEqual(list(d.glob("*.ass")), [])
         self.assertEqual(len(list(srt.parse((d / "Film.et.srt").read_text(encoding="utf-8")))), 1)
 
     def test_extract_error_continues_srt_only(self):
         d = self.run_flow(True, extract_error=RuntimeError("tesseract"))
         self.assertEqual(len(list(srt.parse((d / "Film.et.srt").read_text(encoding="utf-8")))), 1)
-        self.assertFalse((d / "Film.et.ass").exists())
+        self.assertEqual(list(d.glob("*.ass")), [])
 
-    def test_probe_error_skips_ass_keeps_srt(self):
-        d = self.run_flow(True, probe_error=OSError("ffprobe"))
-        self.assertTrue((d / "Film.et.srt").exists())
-        self.assertFalse((d / "Film.et.ass").exists())
-
-    def test_untranslated_blocks_both_outputs(self):
+    def test_untranslated_blocks_output(self):
         d = self.run_flow(True, untranslated=True)
         self.assertFalse((d / "Film.et.srt").exists())
-        self.assertFalse((d / "Film.et.ass").exists())
+        self.assertEqual(list(d.glob("*.ass")), [])
 
 
 if __name__ == "__main__":
