@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import argparse
 import sys
+import traceback
+from datetime import datetime
 from pathlib import Path
 
 import media
@@ -72,5 +74,28 @@ def main() -> None:
         pipeline.process(v, args)
 
 
+def _log_manual(result: str, error: str = "") -> None:
+    """Käsitsi käivituse kokkuvõte (aeg, käsk, tulemus, viga) faili logs/estsub_manual.log."""
+    try:
+        log_dir = Path(__file__).resolve().parent / "logs"
+        log_dir.mkdir(exist_ok=True)
+        with open(log_dir / "estsub_manual.log", "a", encoding="utf-8") as f:
+            f.write(f"===== {datetime.now():%Y-%m-%d %H:%M:%S}  {' '.join(sys.argv[1:])}\n{result}\n")
+            if error:
+                f.write(error.rstrip() + "\n")
+    except OSError:
+        pass
+
+
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SystemExit as e:
+        code = e.code
+        _log_manual("OK" if code in (None, 0) else "VIGA", "" if code in (None, 0) else str(code))
+        raise
+    except Exception:
+        _log_manual("VIGA", traceback.format_exc())
+        raise
+    else:
+        _log_manual("OK")

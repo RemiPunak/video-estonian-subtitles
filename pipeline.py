@@ -132,18 +132,37 @@ def _exempt(text: str) -> bool:
             and all(w[0].isupper() or w.lower() in _NAME_PARTICLES for w in words))
 
 
+def _english_source(src: str) -> bool:
+    """Lähe näeb ingliskeelne välja (muidu pole identne tõlge viga: nimi, prantsuse jms rida)."""
+    return _looks_english(src) or any(w.lower() in _COMMON_EN for w in _WORD.findall(src))
+
+
 def untranslated(source: dict[int, str], final: dict[int, str]) -> list[int]:
-    """Id-d, mille lõplik tekst puudub, on tühi, võrdub lähtetekstiga või näeb ingliskeelne välja."""
+    """Id-d, mille tõlge puudub (päris lähte korral), on ingliskeelse lähtega identne või näeb ingliskeelne välja.
+
+    Lähted, mis on pärast `clean()` tühjad või erandid (`_exempt`), jäetakse välja."""
     bad = []
     for i, src in source.items():
+        src_clean = srt_utils.clean(src)
+        if not src_clean:
+            continue
         text = srt_utils.clean(final.get(i) or "")
         if not text:
-            bad.append(i)
+            if not _exempt(src_clean):
+                bad.append(i)
         elif _exempt(text):
             continue
-        elif text.casefold() == src.strip().casefold() or _looks_english(text):
+        elif _looks_english(text) or (text.casefold() == src_clean.casefold() and _english_source(src_clean)):
             bad.append(i)
     return bad
+
+
+def describe_untranslated(source: dict[int, str], final: dict[int, str], bad: list[int], limit: int = 20) -> str:
+    """Rida iga lipustatud cue kohta: number, lähtetekst ja tõlge (kuni `limit` tükki)."""
+    lines = [f"  #{i}: lähe={source.get(i, '')!r} tõlge={(final.get(i) or '')!r}" for i in bad[:limit]]
+    if len(bad) > limit:
+        lines.append(f"  ... ja veel {len(bad) - limit}")
+    return "\n".join(lines)
 
 
 def retranslate_missing(source: dict[int, str], final: dict[int, str], title: str, model: str,
@@ -217,9 +236,8 @@ def translate_video(video: Path, args: argparse.Namespace, online_cache: dict | 
         if bad:
             result = _apply(subs, final)
             srt_utils.write_srt(partial, result)
-            cues = ", ".join(map(str, bad[:50])) + (" ..." if len(bad) > 50 else "")
-            raise SystemExit(f"Tõlkimata ridu {len(bad)} (cue nr {cues}). {out.name} jäi kirjutamata, "
-                             f"osaline tulemus: {partial}")
+            raise SystemExit(f"Tõlkimata ridu {len(bad)}. {out.name} jäi kirjutamata, osaline tulemus: {partial}\n"
+                             + describe_untranslated(source, final, bad))
         result = _apply(subs, final)
         srt_utils.write_srt(out, result)
         partial.unlink(missing_ok=True)

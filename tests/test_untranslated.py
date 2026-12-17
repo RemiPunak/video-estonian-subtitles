@@ -63,9 +63,23 @@ class Detect(unittest.TestCase):
         self.assertEqual(self.check("I think this is the end of it.", "I think this is the end of it."), [1])
         self.assertEqual(self.check("Where are you going now", "Where are you going now"), [1])
 
-    def test_empty_translation_flagged_even_for_name(self):
-        self.assertEqual(pipeline.untranslated({1: "Sama."}, {1: ""}), [1])
-        self.assertEqual(pipeline.untranslated({1: "Sama."}, {}), [1])
+    def test_empty_translation_flagged_for_real_source(self):
+        self.assertEqual(pipeline.untranslated({1: "Where are you going now"}, {1: ""}), [1])
+        self.assertEqual(pipeline.untranslated({1: "Where are you going now"}, {}), [1])
+
+    def test_empty_after_clean_speaker_label_not_flagged(self):
+        self.assertEqual(pipeline.untranslated({1: "ELMER FUDD:"}, {}), [])
+        self.assertEqual(pipeline.untranslated({1: srt_utils.clean("ELMER FUDD:")}, {1: ""}), [])
+        self.assertEqual(pipeline.untranslated({1: "ELMER FUDD:"}, {1: ""}), [])
+
+    def test_identical_french_not_flagged(self):
+        self.assertEqual(pipeline.untranslated({1: "Je ne sais pas."}, {1: "Je ne sais pas."}), [])
+
+    def test_describe_lists_cue_source_translation(self):
+        src, fin = {5: "Where are you going now"}, {5: ""}
+        msg = pipeline.describe_untranslated(src, fin, [5])
+        self.assertIn("#5", msg)
+        self.assertIn("Where are you going now", msg)
 
 
 class Flow(unittest.TestCase):
@@ -107,7 +121,8 @@ class Flow(unittest.TestCase):
     def test_persistent_failure_writes_partial_and_exits(self):
         d, err, calls = self.run_video([{1: "Tere", 2: "Mida sa siin teed?"}])
         self.assertIsNotNone(err)
-        self.assertIn("cue nr 3", str(err))
+        self.assertIn("#3", str(err))
+        self.assertIn("See you tomorrow, my friend", str(err))
         self.assertFalse((d / "Film.et.srt").exists())
         self.assertTrue((d / "Film.et.partial.srt").exists())
 
