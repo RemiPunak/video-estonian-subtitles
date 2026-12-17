@@ -92,6 +92,19 @@ _EN_WORDS = frozenset(
     "i he she we they them his her our there here but if be been will would can could just don't i'm "
     "it's you're that's me my no yes from at by or an as how why when who where well oh".split()
 ) - {"me", "oh", "no", "yes", "well"}
+# Laiem levinud inglise sõnade loend, kasutusel ainult nime-erandi kitsendamiseks (`_looks_english` seda ei kasuta);
+# eesti keelega kattuvad sõnad (see, on, all, ma, me, sa, ta, et, kas, oh, nad, mind, end, so, no) on välja jäetud
+_COMMON_EN = _EN_WORDS | frozenset(
+    "please get got out now very good morning evening night day my god love come came with go going home let us "
+    "not today tomorrow help thank thanks sorry hello hi bye goodbye take make look give know think say tell want "
+    "need like see's people man woman life world way time right left little big old new never always again away "
+    "back down up off over under into about after before because which what than then these those some any every "
+    "more much many only also too still really maybe everyone everything nothing something anyone one two three "
+    "mother father brother sister friend friends boy girl baby war peace stay stop wait run call open close "
+    "feel find keep live die kill believe remember forget leave bring put show hear listen speak talk "
+    "yeah okay ok mr mrs dear sir lord".split()
+) - {"see's"}
+_NAME_PARTICLES = frozenset("al el bin ibn abu de del la le van von der den da di".split())
 _ET_LETTERS = re.compile("[õäöüšžÕÄÖÜŠŽ]")
 _WORD = re.compile(r"[^\W\d_]+(?:'[^\W\d_]+)?")
 
@@ -111,7 +124,12 @@ def _exempt(text: str) -> bool:
     words = _WORD.findall(text)
     if not words:  # ainult numbrid ja kirjavahemärgid
         return True
-    return len(words) <= 2 and all(w[0].isupper() for w in words)  # pärisnimi või hüüe ("Oh!")
+    if len(words) <= 2 and all(w[0].isupper() for w in words):  # pärisnimi või hüüe ("Oh!")
+        return True
+    # pikem nimi/tiitrirea moodi ("Waad al-Kateab", "Channel 4 Television Corporation MMXIX")
+    return (len(words) <= 6 and not _looks_english(text)
+            and not any(w.lower() in _COMMON_EN for w in words)
+            and all(w[0].isupper() or w.lower() in _NAME_PARTICLES for w in words))
 
 
 def untranslated(source: dict[int, str], final: dict[int, str]) -> list[int]:

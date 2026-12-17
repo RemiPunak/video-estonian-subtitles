@@ -46,6 +46,27 @@ class Detect(unittest.TestCase):
                      "John", "New York", "Oh!", "♪ Crazy ♪", "♪ la la la the end ♪", "1984", "...", "- 12:30?"]:
             self.assertEqual(self.check(text, "x y z w"), [], text)
 
+    def test_identical_names_exempt(self):
+        for text in ["Sama.", "Hamza?", "Waad al-Kateab", "Hamza Al Kateab", "Channel 4 Television Corporation MMXIX"]:
+            self.assertEqual(self.check(text, text), [], text)
+
+    def test_identical_title_case_english_flagged(self):
+        for text in ["Help Me Please", "Get Out Now", "Oh My God", "Thank You Very Much", "Good Morning Everyone",
+                     "Not Today Sama", "Come With Me", "Let Us Go Home"]:
+            self.assertEqual(self.check(text, text), [1], text)
+
+    def test_estonian_not_flagged(self):
+        for text in ["Olin 18-aastane.", "Oh jumal!"]:
+            self.assertEqual(self.check(text, "x y z w"), [], text)
+
+    def test_identical_english_sentence_flagged(self):
+        self.assertEqual(self.check("I think this is the end of it.", "I think this is the end of it."), [1])
+        self.assertEqual(self.check("Where are you going now", "Where are you going now"), [1])
+
+    def test_empty_translation_flagged_even_for_name(self):
+        self.assertEqual(pipeline.untranslated({1: "Sama."}, {1: ""}), [1])
+        self.assertEqual(pipeline.untranslated({1: "Sama."}, {}), [1])
+
 
 class Flow(unittest.TestCase):
     def run_video(self, answers):
