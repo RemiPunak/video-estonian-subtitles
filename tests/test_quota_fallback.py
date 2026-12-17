@@ -93,7 +93,7 @@ class Quota(unittest.TestCase):
         draft, final, prompts, polish = self.run_translate_texts("hybrid", {1: "Tere, A", 2: "Tere B"})
         polish.assert_called_once()
         self.assertEqual(polish.call_args.args[1], {1: "Tere A", 2: "", 3: ""})  # puuduvad read tühja mustandiga
-        self.assertEqual(len(prompts), 1)
+        self.assertEqual(len(prompts), 2)  # + partii korduskatse, kui id-d ei kattu
         self.assertIn("nullist", prompts[0])
         # 3. rida jäi Claude'ilt tulemata -> lähtetekst, tühje ridu pole
         self.assertEqual(final, {1: "Tere, A", 2: "Tere B", 3: "Hello C"})

@@ -88,3 +88,53 @@ def wrap(text: str, width: int = MAX_LINE) -> str:
         _, left, right = min(cuts, key=lambda c: c[0])
         return f"{left}\n{right}"
     return _balanced_split(text)
+
+
+_LABEL_RE = re.compile(r"^(\s*-?\s*)[A-Z][A-Z0-9 .'&-]*[A-Z0-9](?:\s*\([^)\n]*\))?:[ \t]*")  # WAAD: / HAMZA (chuckling):
+
+
+_NOT_LABEL = frozenset(
+    "OK OKAY NO YES NOTE I SAID SO BUT WAIT STOP NOW HEY WELL OH PLEASE SORRY THANKS RIGHT FINE "
+    "WARNING SIGN TIME DATE PS NB IF WHAT WHY HOW WHO WHEN WHERE YOU WE HE SHE IT THEY NOT DONT".split())
+
+
+def _drop_label(m: re.Match) -> str:
+    label = re.sub(r"\s*\(.*", "", m.group(0)[len(m.group(1)):]).rstrip(": \t")
+    if any(w in _NOT_LABEL for w in label.replace("'", "").split()):
+        return m.group(0)  # tavaline inglise sõna ("OK:", "I SAID:"), mitte kõneleja nimi
+    return m.group(1)
+
+
+def strip_speaker_labels(subs: list[srt.Subtitle]) -> list[srt.Subtitle]:
+    """Eemaldab SDH-i kõnelejasildid ridade algusest; tühjaks jäänud read ja repliigid kustutatakse."""
+    out = []
+    for s in subs:
+        lines = [_LABEL_RE.sub(_drop_label, line) for line in s.content.splitlines()]
+        lines = [line for line in lines if line.strip("- ♪ \t")]
+        if lines:
+            out.append(srt.Subtitle(s.index, s.start, s.end, "\n".join(lines)))
+    return out
+
+
+def merge_hardsub(base: list[srt.Subtitle], ocr: list[srt.Subtitle], min_share: float = 0.5) -> list[srt.Subtitle]:
+    """Liidab OCR-repliigid (eelistatud) ja SRT-repliigid ajatelje alusel.
+
+    SRT-repliik jääb ära, kui OCR-repliik katab vähemalt `min_share` selle kestusest või kattub temaga
+    ja tekst on sarnane (duplikaat). Muidu jääb SRT-repliik alles."""
+    from hardsub_ocr import similar
+
+    kept = []
+    for b in base:
+        dur = (b.end - b.start).total_seconds() or 1e-6
+        drop = False
+        for o in ocr:
+            ov = (min(b.end, o.end) - max(b.start, o.start)).total_seconds()
+            if ov <= 0:
+                continue
+            if ov / dur >= min_share or similar(clean(b.content), clean(o.content)):
+                drop = True
+                break
+        if not drop:
+            kept.append(b)
+    merged = sorted([*ocr, *kept], key=lambda s: (s.start, s.end))
+    return [srt.Subtitle(i, s.start, s.end, s.content) for i, s in enumerate(merged, 1)]

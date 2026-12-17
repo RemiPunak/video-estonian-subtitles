@@ -248,13 +248,17 @@ def detect(video: Path) -> bool:
 
     def check(args: tuple[int, float]) -> bool:
         i, t = args
-        gray = _grab_band(video, t, geom)
-        if gray is None:
+        try:
+            gray = _grab_band(video, t, geom)
+            if gray is None:
+                return False
+            mask = _binarize(gray)
+            if not _bright_ok(mask):
+                return False
+            return plausible_english(_ocr(exe, tessdata, _ocr_image(mask, DETECT_SCALE), tmp, f"d{i}"))
+        except Exception as e:  # üks vigane kaader ei tohi tuvastust kukutada
+            print(f"  Hoiatus: kaadri {t:.0f} s OCR ebaõnnestus ({type(e).__name__}).")
             return False
-        mask = _binarize(gray)
-        if not _bright_ok(mask):
-            return False
-        return plausible_english(_ocr(exe, tessdata, _ocr_image(mask, DETECT_SCALE), tmp, f"d{i}"))
 
     with tempfile.TemporaryDirectory(prefix="estsub_hs_") as d, ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as ex:
         tmp = Path(d)

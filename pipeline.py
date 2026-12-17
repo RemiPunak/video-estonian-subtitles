@@ -13,6 +13,7 @@ import tempfile
 from pathlib import Path
 
 import media
+import srt
 import srt_utils
 from source import WhisperNeeded, find_local, get_source, is_estonian_audio
 
@@ -83,6 +84,86 @@ def translate_texts(source: dict[int, str], title: str, engine: str, model: str,
         draft.update({i: done.get(i) or source[i] for i in missing})
     return draft, draft
 
+RETRIES = 2  # korduskatsed tõlkimata ridadele enne `.et.partial.srt` kirjutamist
+
+# Ingliskeelsed funktsioonisõnad; eesti keeles kattuvad sõnad (see, on, all, so, me) on meelega välja jäetud
+_EN_WORDS = frozenset(
+    "the and you your is are was were to of what this that it its in for with not have has had do does did "
+    "i he she we they them his her our there here but if be been will would can could just don't i'm "
+    "it's you're that's me my no yes from at by or an as how why when who where well oh".split()
+) - {"me", "oh", "no", "yes", "well"}
+_ET_LETTERS = re.compile("[õäöüšžÕÄÖÜŠŽ]")
+_WORD = re.compile(r"[^\W\d_]+(?:'[^\W\d_]+)?")
+
+
+def _looks_english(text: str) -> bool:
+    if _ET_LETTERS.search(text):
+        return False
+    words = [w.lower() for w in _WORD.findall(text)]
+    hits = sum(w in _EN_WORDS for w in words)
+    return len(words) >= 3 and hits >= 2 and hits / len(words) >= 0.25
+
+
+def _exempt(text: str) -> bool:
+    """Read, mida ei peagi tõlkima: muusika, numbrid/kirjavahemärgid, nimed ja lühikesed hüüded."""
+    if "♪" in text or "♫" in text:
+        return True
+    words = _WORD.findall(text)
+    if not words:  # ainult numbrid ja kirjavahemärgid
+        return True
+    return len(words) <= 2 and all(w[0].isupper() for w in words)  # pärisnimi või hüüe ("Oh!")
+
+
+def untranslated(source: dict[int, str], final: dict[int, str]) -> list[int]:
+    """Id-d, mille lõplik tekst puudub, on tühi, võrdub lähtetekstiga või näeb ingliskeelne välja."""
+    bad = []
+    for i, src in source.items():
+        text = srt_utils.clean(final.get(i) or "")
+        if not text:
+            bad.append(i)
+        elif _exempt(text):
+            continue
+        elif text.casefold() == src.strip().casefold() or _looks_english(text):
+            bad.append(i)
+    return bad
+
+
+def retranslate_missing(source: dict[int, str], final: dict[int, str], title: str, model: str,
+                        src_lang: str = "EN", retries: int = RETRIES) -> list[int]:
+    """Tõlgib tõlkimata read uuesti Claude'iga (kuni `retries` korda), uuendab `final` kohapeal.
+    Tagastab ridade id-d, mis jäid ikka tõlkimata."""
+    from polish_claude import polish
+    bad = untranslated(source, final)
+    for attempt in range(1, retries + 1):
+        if not bad:
+            break
+        print(f"  Tõlkimata ridu {len(bad)}, kordan tõlget ({attempt}/{retries})...")
+        done = polish({i: source[i] for i in bad}, {i: "" for i in bad}, title, model=model, source_lang=src_lang)
+        final.update({i: done[i] for i in bad if done.get(i)})
+        bad = untranslated(source, final)
+    return bad
+
+
+def merge_with_hardsub(video: Path, work: Path, src_path: Path) -> tuple[Path, bool]:
+    """Kui videosse on põletatud inglise subtiitrid, liidab OCR-i lähte-SRT-ga (OCR eelistatud).
+    Tagastab (lähte-SRT, kas allikas sisaldab hardsub'i). Tuvastamata hardsub'i korral muutmata."""
+    import hardsub_ocr
+    print("Kontrollin, kas pildis on põletatud subtiitrid (liitmiseks SRT-ga)...")
+    if not hardsub_ocr.detect(video):
+        return src_path, False
+    print("Leidsin põletatud subtiitrid, liidan OCR-i ja SRT.")
+    try:
+        ocr = srt_utils.read_srt(hardsub_ocr.extract(video, work))
+    except Exception as e:
+        print(f"  Hoiatus: põletatud subtiitrite OCR ebaõnnestus ({type(e).__name__}: {e}), jätkan ainult SRT-ga.")
+        return src_path, False
+    base = srt_utils.strip_speaker_labels(srt_utils.read_srt(src_path))
+    merged = srt_utils.merge_hardsub(base, ocr)
+    out = work / f"{video.stem}.merged.en.srt"
+    out.write_text(srt.compose(merged), encoding="utf-8")
+    print(f"  Liidetud: OCR {len(ocr)} + SRT {len(base)} -> {len(merged)} repliiki.")
+    return out, True
+
 
 def translate_video(video: Path, args: argparse.Namespace, online_cache: dict | None,
                     allow_whisper: bool = False, whisper_only: bool = False) -> None:
@@ -94,6 +175,9 @@ def translate_video(video: Path, args: argparse.Namespace, online_cache: dict | 
     try:
         src_path, src_lang = get_source(video, work, args.source, online_cache, allow_whisper=allow_whisper,
                                        whisper_only=whisper_only)
+        hardsub = src_path.name.endswith(".hardsub.en.srt")
+        if not (hardsub or whisper_only or args.source or src_path.name.endswith(".whisper.en.srt")):
+            src_path, hardsub = merge_with_hardsub(video, work, src_path)
         subs = srt_utils.read_srt(src_path)
         if not subs:
             raise SystemExit("Lähtesubtiitrid on tühjad.")
@@ -110,7 +194,26 @@ def translate_video(video: Path, args: argparse.Namespace, online_cache: dict | 
             srt_utils.write_srt(keep / f"{video.stem}.et.deepl.srt", _apply(subs, draft))
 
         result = _apply(subs, final)
+        partial = out.with_name(out.name.removesuffix(".srt") + ".partial.srt")
+        bad = retranslate_missing(source, final, movie_title(video), args.model, src_lang)
+        if bad:
+            result = _apply(subs, final)
+            srt_utils.write_srt(partial, result)
+            cues = ", ".join(map(str, bad[:50])) + (" ..." if len(bad) > 50 else "")
+            raise SystemExit(f"Tõlkimata ridu {len(bad)} (cue nr {cues}). {out.name} jäi kirjutamata, "
+                             f"osaline tulemus: {partial}")
+        result = _apply(subs, final)
         srt_utils.write_srt(out, result)
+        if hardsub:
+            import ass_out
+            import hardsub_ocr
+            try:
+                width, height, _ = hardsub_ocr._probe(video)
+            except Exception as e:
+                print(f"  Hoiatus: video resolutsiooni ei saanud ({type(e).__name__}), ASS jääb vahele.")
+            else:
+                ass_out.write_ass(out.with_suffix(".ass"), result, width, height)
+        partial.unlink(missing_ok=True)
         changed = sum(1 for i in final if final[i] != draft[i])
         print(f"Valmis: {out}  ({len(result)} subtiitrit, Claude muutis {changed} rida)")
         refresh_plex(video, args)

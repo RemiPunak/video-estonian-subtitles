@@ -172,7 +172,7 @@ class Flow(unittest.TestCase):
         prompts = self.run_with_quota_ending_midway("deepl")
         # 1: DeepL, 2-3: Claude, 4: Claude ei vastanud -> lähtetekst
         self.assertEqual(self.result(), ["Tere A", "ET Hello B", "ET Hello C", "Hello D"])
-        self.assertEqual(len(prompts), 1)
+        self.assertEqual(len(prompts), 2)  # + partii korduskatse, kui id-d ei kattu
 
     def test_deepl_quota_midway_hybrid_gives_complete_srt(self):
         self.run_with_quota_ending_midway("hybrid")

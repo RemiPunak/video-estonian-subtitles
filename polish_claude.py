@@ -95,6 +95,17 @@ def _ask(cmd: list[str], prompt: str) -> tuple[dict | None, str]:
     return out, ""
 
 
+def _parse(out: dict) -> dict[int, str]:
+    got = {}
+    for ln in out["structured_output"].get("lines", []):
+        try:
+            if str(ln["text"]).strip():
+                got[int(ln["id"])] = str(ln["text"]).strip()
+        except (KeyError, TypeError, ValueError):
+            continue
+    return got
+
+
 def polish(
     source: dict[int, str],
     draft: dict[int, str],
@@ -128,13 +139,12 @@ def polish(
                 break
             continue
         failures = 0
-        got = {}
-        for ln in out["structured_output"].get("lines", []):
-            try:
-                if str(ln["text"]).strip():
-                    got[int(ln["id"])] = str(ln["text"]).strip()
-            except (KeyError, TypeError, ValueError):
-                continue
+        got = _parse(out)
+        if set(got) != set(chunk):
+            print(f"  Claude tagastas vale id-de hulga, partii {start}: kordan partiid.")
+            out2, _err2 = _ask(cmd, prompt)  # üks korduskatse; esimese vastuse read jäävad alles
+            if out2 is not None:
+                got = {**_parse(out2), **got}
         if set(got) != set(chunk):
             print(f"  Claude tagastas vale id-de hulga, partii {start}: kasutan vaid kattuvaid ridu.")
         for i in chunk:
